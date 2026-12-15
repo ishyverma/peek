@@ -2,12 +2,13 @@ import Foundation
 import Carbon.HIToolbox
 
 enum HotkeyPreset: String, CaseIterable, Identifiable {
-    case optionSpace, controlSpace, commandShiftSpace, optionBacktick
+    case controlOptionSpace, optionSpace, controlSpace, commandShiftSpace, optionBacktick
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
+        case .controlOptionSpace: "⌃⌥ Space"
         case .optionSpace: "⌥ Space"
         case .controlSpace: "⌃ Space"
         case .commandShiftSpace: "⇧⌘ Space"
@@ -24,9 +25,22 @@ enum HotkeyPreset: String, CaseIterable, Identifiable {
 
     var modifiers: UInt32 {
         switch self {
+        case .controlOptionSpace: UInt32(controlKey | optionKey)
         case .optionSpace, .optionBacktick: UInt32(optionKey)
         case .controlSpace: UInt32(controlKey)
         case .commandShiftSpace: UInt32(cmdKey | shiftKey)
+        }
+    }
+}
+
+enum AgentMode: String, CaseIterable, Identifiable {
+    case off, ask, always
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .off: "Never, only answer and point"
+        case .ask: "Ask me first"
+        case .always: "Always allowed"
         }
     }
 }
@@ -39,10 +53,11 @@ final class Settings: ObservableObject {
     @Published var provider: ProviderID { didSet { d.set(provider.rawValue, forKey: "provider") } }
     @Published var models: [String: String] { didSet { d.set(models, forKey: "models") } }
     @Published var bases: [String: String] { didSet { d.set(bases, forKey: "bases") } }
-    @Published var speak: Bool { didSet { d.set(speak, forKey: "speak") } }
     @Published var sendScreen: Bool { didSet { d.set(sendScreen, forKey: "sendScreen") } }
     @Published var customVision: Bool { didSet { d.set(customVision, forKey: "customVision") } }
     @Published var hotkey: HotkeyPreset { didSet { d.set(hotkey.rawValue, forKey: "hotkey") } }
+    @Published var agentMode: AgentMode { didSet { d.set(agentMode.rawValue, forKey: "agentMode") } }
+    @Published var fnToTalk: Bool { didSet { d.set(fnToTalk, forKey: "fnToTalk") } }
     /// Path to the claude CLI. Empty means auto-detect.
     @Published var cliPath: String { didSet { d.set(cliPath, forKey: "cliPath") } }
 
@@ -55,12 +70,14 @@ final class Settings: ObservableObject {
         // With Claude Code installed, default to it: no key needed.
         provider = ProviderID(rawValue: d.string(forKey: "provider") ?? "") ?? (ClaudeCode.detectPath() != nil ? .claudeCode : .groq)
         cliPath = d.string(forKey: "cliPath") ?? ""
+        agentMode = AgentMode(rawValue: d.string(forKey: "agentMode") ?? "") ?? .always
+        fnToTalk = d.object(forKey: "fnToTalk") as? Bool ?? true
         models = d.dictionary(forKey: "models") as? [String: String] ?? [:]
         bases = d.dictionary(forKey: "bases") as? [String: String] ?? [:]
-        speak = d.object(forKey: "speak") as? Bool ?? true
         sendScreen = d.object(forKey: "sendScreen") as? Bool ?? true
         customVision = d.object(forKey: "customVision") as? Bool ?? true
-        hotkey = HotkeyPreset(rawValue: d.string(forKey: "hotkey") ?? "") ?? .optionSpace
+        // ⌥Space is often taken by Spotlight or ChatGPT, so default to ⌃⌥Space.
+        hotkey = HotkeyPreset(rawValue: d.string(forKey: "hotkey") ?? "") ?? .controlOptionSpace
     }
 
     var model: String {
@@ -95,7 +112,10 @@ final class Settings: ObservableObject {
     /// Starts whatever makes the next answer fast for the current provider.
     func warm() {
         guard let cfg = snapshot() else { return }
-        if cfg.provider == .claudeCode { ClaudeCode.shared.prewarm(model: cfg.model, path: cfg.cliPath ?? "") }
+        if cfg.provider == .claudeCode {
+            ClaudeCode.shared.prewarm(model: cfg.model, path: cfg.cliPath ?? "",
+                                      system: ReplyParser.systemPrompt(agent: agentMode != .off))
+        }
         else { LLMClient.warm(cfg.base) }
     }
 

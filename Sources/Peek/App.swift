@@ -6,6 +6,10 @@ import Combine
 @MainActor
 enum PeekMain {
     static func main() {
+        if let i = CommandLine.arguments.firstIndex(of: "--do") {
+            CLI.task(CommandLine.arguments[(i + 1)...].joined(separator: " "))
+            return
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--ask") {
             CLI.run(Array(CommandLine.arguments[(i + 1)...]))
             return
@@ -23,10 +27,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let assistant = Assistant()
     private var statusItem: NSStatusItem!
     private var hotkey: HotKey?
+    private let fnKey = FnKey()
     private var settingsWindow: NSWindow?
     private var bag = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        Log.write("launch \(Bundle.main.bundlePath) trusted=\(Executor.isTrusted) screen=\(CGPreflightScreenCaptureAccess())")
         let panel = AssistantPanel(content: AssistantView(a: assistant, listener: assistant.listener, settings: Settings.shared))
         panel.onEscape = { [weak assistant] in assistant?.escape() }
         assistant.panel = panel
@@ -35,6 +41,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setUpStatusItem()
         Settings.shared.$hotkey
             .sink { [weak self] preset in self?.register(preset) }
+            .store(in: &bag)
+
+        fnKey.onDown = { [weak self] in self?.assistant.fnDown() }
+        fnKey.onUp = { [weak self] in self?.assistant.fnUp() }
+        fnKey.onCancel = { [weak self] in self?.assistant.fnCancel() }
+        Settings.shared.$fnToTalk
+            .sink { [weak self] on in
+                guard let self else { return }
+                if on {
+                    // Watching fn system-wide needs Accessibility; ask once.
+                    if !Executor.isTrusted { Executor.requestTrust() }
+                    self.fnKey.start()
+                } else {
+                    self.fnKey.stop()
+                }
+            }
+            .store(in: &bag)
+        // Global monitors added before Accessibility is granted never fire,
+        // so re-arm fn once the user allows it.
+        NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .merge(with: Timer.publish(every: 3, on: .main, in: .common).autoconnect().map { _ in Notification(name: .init("tick")) })
+            .sink { [weak self] _ in self?.rearmFnIfNeeded() }
             .store(in: &bag)
 
         // Warm the slow first-time paths so the first question is as fast as the tenth.
@@ -49,6 +77,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = panel.contentView?.fittingSize   // lays out the SwiftUI tree once, off the hot path
 
         if !Settings.shared.isReady { showSettings() }
+        if Settings.shared.sendScreen, !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
+    }
+
+    private var fnArmedTrusted = Executor.isTrusted
+    private func rearmFnIfNeeded() {
+        let trusted = Executor.isTrusted
+        if trusted != fnArmedTrusted { Log.write("accessibility trusted changed to \(trusted)") }
+        if trusted, !fnArmedTrusted, Settings.shared.fnToTalk { fnKey.start() }
+        fnArmedTrusted = trusted
     }
 
     func applicationWillTerminate(_ note: Notification) {
@@ -130,7 +167,7 @@ enum CLI {
         Task {
             if cfg.vision { await ScreenGrabber.shared.prewarm() } // the app does this at launch
             if cfg.provider == .claudeCode {
-                ClaudeCode.shared.prewarm(model: cfg.model, path: cfg.cliPath ?? "")
+                ClaudeCode.shared.prewarm(model: cfg.model, path: cfg.cliPath ?? "", system: ReplyParser.systemPrompt(agent: false))
                 try? await Task.sleep(nanoseconds: 2_000_000_000) // in the app this happens long before you ask
             }
             let t0 = CFAbsoluteTimeGetCurrent()
@@ -144,7 +181,7 @@ enum CLI {
             var raw = ""
             var first: Int?
             do {
-                for try await chunk in LLMClient.stream(cfg, system: ReplyParser.systemPrompt(shot: shot), messages: [ChatMessage(role: "user", text: question, imageJPEG: shot?.jpeg)], shot: shot) {
+                for try await chunk in LLMClient.stream(cfg, system: ReplyParser.systemPrompt(agent: false), messages: [ChatMessage(role: "user", text: (shot.map { "(Screenshot attached: \($0.width)x\($0.height) pixels.)\n" } ?? "") + question, imageJPEG: shot?.jpeg)], shot: shot) {
                     if first == nil { first = Int((CFAbsoluteTimeGetCurrent() - t1) * 1000) }
                     raw += chunk
                     print(chunk, terminator: ""); fflush(stdout)
@@ -159,5 +196,46 @@ enum CLI {
             }
         }
         RunLoop.main.run()
+    }
+}
+
+extension CLI {
+    /// `Peek --do "task"` runs the full task loop (screenshot, actions, new
+    /// screenshot...) with actions allowed for this run only, and prints each step.
+    static func task(_ text: String) {
+        let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        let a = Assistant()
+        a.panel = AssistantPanel(content: EmptyView())
+        a.allowForThisRun = true
+        Task {
+            await ScreenGrabber.shared.prewarm()
+            Settings.shared.warm()
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            let t0 = CFAbsoluteTimeGetCurrent()
+            a.query = text
+            a.submit()
+            var last = ""
+            while true {
+                try? await Task.sleep(nanoseconds: 50_000_000)
+                let now: String
+                switch a.phase {
+                case let .acting(s): now = "step: \(s)"
+                case .thinking: now = "thinking"
+                case .streaming: now = "says: \(a.reply)"
+                case let .error(m): print("error: \(m)"); exit(1)
+                case .done:
+                    print("done in \(Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)) ms: \(a.reply)")
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    exit(0)
+                default: now = last
+                }
+                if now != last, !now.hasPrefix("says:") || a.phase != .streaming || true {
+                    if now != last && !(now.hasPrefix("says:") && last.hasPrefix("says:")) { print(String(format: "%6.1fs  ", CFAbsoluteTimeGetCurrent() - t0) + now) }
+                    last = now
+                }
+            }
+        }
+        app.run()
     }
 }

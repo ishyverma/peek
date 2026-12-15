@@ -54,7 +54,7 @@ enum LLMClient {
 
     static func stream(_ cfg: RequestConfig, system: String, messages: [ChatMessage], shot: Shot? = nil) -> AsyncThrowingStream<String, Error> {
         if cfg.provider == .claudeCode {
-            return ClaudeCode.shared.stream(cfg, shot: shot, messages: messages)
+            return ClaudeCode.shared.stream(cfg, system: system, shot: shot, messages: messages)
         }
         return AsyncThrowingStream { cont in
             let task = Task.detached(priority: .userInitiated) {

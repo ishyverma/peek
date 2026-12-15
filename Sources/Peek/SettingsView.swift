@@ -51,7 +51,7 @@ struct SettingsView: View {
                 Text("Model")
             } footer: {
                 if settings.provider == .claudeCode {
-                    Text("Uses the Claude Code CLI on this Mac, billed to your Claude Pro or Max plan. No API key. Run `claude` in Terminal once to sign in. Models: haiku (fastest), sonnet, opus.")
+                    Text("Uses the Claude Code CLI on this Mac, billed to your Claude Pro or Max plan. No API key. Run `claude` in Terminal once to sign in. Models: sonnet (best for doing tasks), haiku (fastest answers), opus.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else if !settings.provider.vision && settings.provider != .custom {
                     Text("This provider's default model can't see images. Peek will answer without the screenshot.")
@@ -59,17 +59,32 @@ struct SettingsView: View {
                 }
             }
 
+            Section {
+                Toggle("Hold fn to talk", isOn: $settings.fnToTalk)
+                Picker("Let Peek use your computer", selection: $settings.agentMode) {
+                    ForEach(AgentMode.allCases) { Text($0.label).tag($0) }
+                }
+            } header: {
+                Text("Voice and actions")
+            } footer: {
+                Text("Hold fn, say what you want (\u{201C}open a new tab and search for flights to Goa\u{201D}), and let go. If fn opens the emoji picker or dictation, set System Settings › Keyboard › \u{201C}Press fn key to\u{201D} to Do Nothing.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
             Section("Behavior") {
                 Picker("Shortcut", selection: $settings.hotkey) {
                     ForEach(HotkeyPreset.allCases) { Text($0.label).tag($0) }
                 }
                 Toggle("Send a screenshot with each question", isOn: $settings.sendScreen)
-                Toggle("Speak replies aloud", isOn: $settings.speak)
                 Text("Tap the shortcut to type. Hold it to talk, release to send.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
             Section("Permissions") {
+                PermRow(title: "Accessibility (fn key, actions)", granted: vm.perms.accessibility) {
+                    AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+                    open("Privacy_Accessibility")
+                }
                 PermRow(title: "Screen Recording", granted: vm.perms.screen) {
                     CGRequestScreenCaptureAccess()
                     open("Privacy_ScreenCapture")
@@ -127,11 +142,13 @@ struct Perms {
     var screen: Bool
     var mic: Bool
     var speech: Bool
+    var accessibility: Bool
 
     static func read() -> Perms {
         Perms(screen: CGPreflightScreenCaptureAccess(),
               mic: AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
-              speech: SFSpeechRecognizer.authorizationStatus() == .authorized)
+              speech: SFSpeechRecognizer.authorizationStatus() == .authorized,
+              accessibility: AXIsProcessTrusted())
     }
 }
 

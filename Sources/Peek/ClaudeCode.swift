@@ -11,20 +11,7 @@ final class ClaudeCode {
     static let shared = ClaudeCode()
 
     private let lock = NSLock()
-    private var ready: (process: Process, model: String, path: String)?
-
-    /// The system prompt is fixed at launch, so everything that changes per
-    /// question (screenshot size, history) travels in the message instead.
-    static let systemPrompt = """
-    You are Peek, a fast, friendly assistant that lives next to the user's cursor on macOS. \
-    Answer in 1 to 3 short sentences unless the user asks for more. Replies are often read aloud, \
-    so prefer plain sentences over lists, tables or code unless they are asked for.
-    When a screenshot is attached, use it to answer. When showing the user where something is \
-    would help (a button, a menu, a field), start your reply with exactly one tag [POINT:x,y:label], \
-    where x,y are pixel coordinates of that element's center in the screenshot and label names it \
-    in 1 to 3 words. Example: [POINT:412,88:Share button] Click Share, then choose Copy Link. \
-    Always follow the tag with your answer. Never mention the tag or coordinates.
-    """
+    private var ready: (process: Process, key: String)?
 
     static func detectPath() -> String? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
@@ -37,11 +24,14 @@ final class ClaudeCode {
     }
 
     /// Makes sure a process for this model is started and waiting.
-    func prewarm(model: String, path: String) {
+    /// The system prompt is fixed when the process starts, so a waiting
+    /// process is only reused when model, path and prompt all match.
+    func prewarm(model: String, path: String, system: String) {
         lock.lock(); defer { lock.unlock() }
-        if let r = ready, r.process.isRunning, r.model == model, r.path == path { return }
+        let key = model + "\u{1}" + path + "\u{1}" + system
+        if let r = ready, r.process.isRunning, r.key == key { return }
         ready?.process.terminate()
-        ready = (try? spawn(model: model, path: path)).map { ($0, model, path) }
+        ready = (try? spawn(model: model, path: path, system: system)).map { ($0, key) }
     }
 
     func shutdown() {
@@ -50,17 +40,18 @@ final class ClaudeCode {
         ready = nil
     }
 
-    private func take(model: String, path: String) throws -> Process {
+    private func take(model: String, path: String, system: String) throws -> Process {
         lock.lock(); defer { lock.unlock() }
+        let key = model + "\u{1}" + path + "\u{1}" + system
         let p: Process
-        if let r = ready, r.process.isRunning, r.model == model, r.path == path {
+        if let r = ready, r.process.isRunning, r.key == key {
             p = r.process
         } else {
             ready?.process.terminate()
-            p = try spawn(model: model, path: path)
+            p = try spawn(model: model, path: path, system: system)
         }
-        // Start the next one now so the following question is warm too.
-        ready = (try? spawn(model: model, path: path)).map { ($0, model, path) }
+        // Start the next one now so the following question (or task step) is warm too.
+        ready = (try? spawn(model: model, path: path, system: system)).map { ($0, key) }
         return p
     }
 
@@ -71,7 +62,7 @@ final class ClaudeCode {
         return dir
     }()
 
-    private func spawn(model: String, path: String) throws -> Process {
+    private func spawn(model: String, path: String, system: String) throws -> Process {
         guard FileManager.default.isExecutableFile(atPath: path) else {
             throw LLMError.api("Couldn't find the claude CLI at \(path). Install Claude Code, or set its path in Settings.")
         }
@@ -81,7 +72,7 @@ final class ClaudeCode {
             "-p", "--input-format", "stream-json", "--output-format", "stream-json",
             "--verbose", "--include-partial-messages",
             "--model", model,
-            "--system-prompt", Self.systemPrompt,
+            "--system-prompt", system,
             // A bare session: no tools, MCP servers, hooks, settings or saved
             // history. Each of these adds startup time or prompt tokens.
             "--tools", "", "--strict-mcp-config", "--setting-sources", "",
@@ -99,10 +90,10 @@ final class ClaudeCode {
         return p
     }
 
-    func stream(_ cfg: RequestConfig, shot: Shot?, messages: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
+    func stream(_ cfg: RequestConfig, system: String, shot: Shot?, messages: [ChatMessage]) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { cont in
             let process: Process
-            do { process = try take(model: cfg.model, path: cfg.cliPath ?? "") } catch {
+            do { process = try take(model: cfg.model, path: cfg.cliPath ?? "", system: system) } catch {
                 cont.finish(throwing: error); return
             }
             let task = Task.detached(priority: .userInitiated) {
@@ -159,7 +150,6 @@ final class ClaudeCode {
             for m in earlier { text += (m.role == "user" ? "User: " : "You: ") + m.text + "\n" }
             text += "\n"
         }
-        if let shot { text += "(Screenshot attached, \(shot.width)x\(shot.height) pixels.)\n" }
         text += messages.last?.text ?? ""
 
         var content: [[String: Any]] = []

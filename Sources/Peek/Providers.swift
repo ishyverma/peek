@@ -52,7 +52,7 @@ enum ProviderID: String, CaseIterable, Identifiable, Codable {
     /// Defaults picked for latency first. Every one can be changed in Settings.
     var defaultModel: String {
         switch self {
-        case .claudeCode: "haiku"
+        case .claudeCode: "sonnet" // most accurate clicks; haiku is faster for questions
         case .groq: "meta-llama/llama-4-scout-17b-16e-instruct"
         case .openrouter: "google/gemini-2.5-flash-lite"
         case .gemini: "gemini-2.5-flash-lite"
