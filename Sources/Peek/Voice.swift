@@ -14,6 +14,21 @@ final class Listener: ObservableObject {
     private var gotFinal = false
     private let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
 
+    /// Apps and sites people name in commands, so they're heard correctly.
+    static let vocabulary: [String] = {
+        var words = ["Brave", "Brave Browser", "Safari", "Chrome", "Arc", "Firefox", "YouTube", "Instagram",
+                     "WhatsApp", "Gmail", "Twitter", "X", "LinkedIn", "Spotify", "Notion", "Slack", "Discord",
+                     "Excalidraw", "Figma", "Ghostty", "iTerm", "Terminal", "VS Code", "Cursor", "Zed",
+                     "ChatGPT", "Claude", "GitHub", "Finder", "Notes", "Calendar", "Messages", "Reddit"]
+        // Plus every app installed on this Mac.
+        for dir in ["/Applications", "/System/Applications", NSHomeDirectory() + "/Applications"] {
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] where name.hasSuffix(".app") {
+                words.append(String(name.dropLast(4)))
+            }
+        }
+        return Array(Set(words)).prefix(100).map { $0 }
+    }()
+
     static func requestPermissions() async -> Bool {
         let speech = await withCheckedContinuation { c in
             SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0 == .authorized) }
@@ -31,7 +46,11 @@ final class Listener: ObservableObject {
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         req.addsPunctuation = true
-        if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+        // Apple's server recognition is noticeably more accurate for names
+        // ("Ghostty", "Excalidraw") than on-device, for a small delay.
+        req.requiresOnDeviceRecognition = false
+        req.taskHint = .search
+        req.contextualStrings = Self.vocabulary
         request = req
 
         let input = engine.inputNode
@@ -82,61 +101,5 @@ final class Listener: ObservableObject {
     private func stopEngine() {
         if engine.isRunning { engine.stop() }
         engine.inputNode.removeTap(onBus: 0)
-    }
-}
-
-/// Speaks the reply sentence by sentence while it is still streaming, so
-/// the voice starts after the first sentence instead of the last token.
-@MainActor
-final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
-    private let synth = AVSpeechSynthesizer()
-    private var spoken = 0
-    private lazy var voice: AVSpeechSynthesisVoice? = {
-        let lang = AVSpeechSynthesisVoice.currentLanguageCode()
-        let prefix = String(lang.prefix(2))
-        return AVSpeechSynthesisVoice.speechVoices()
-            .filter { $0.language.hasPrefix(prefix) }
-            .max { $0.quality.rawValue < $1.quality.rawValue }
-            ?? AVSpeechSynthesisVoice(language: lang)
-    }()
-
-    func reset() {
-        spoken = 0
-        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
-    }
-
-    func feed(_ text: String) {
-        let chars = Array(text)
-        guard chars.count > spoken + 1 else { return }
-        var cut = -1
-        var i = spoken
-        while i < chars.count - 1 {
-            if ".!?\n".contains(chars[i]), chars[i + 1].isWhitespace { cut = i + 1 }
-            i += 1
-        }
-        guard cut > spoken else { return }
-        say(String(chars[spoken..<cut]))
-        spoken = cut
-    }
-
-    func finish(_ text: String) {
-        let chars = Array(text)
-        if chars.count > spoken { say(String(chars[spoken...])) }
-        spoken = chars.count
-    }
-
-    private func say(_ raw: String) {
-        let clean = raw
-            .replacingOccurrences(of: "**", with: "")
-            .replacingOccurrences(of: "`", with: "")
-            .replacingOccurrences(of: "#", with: "")
-            .replacingOccurrences(of: "*", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
-        let u = AVSpeechUtterance(string: clean)
-        u.voice = voice
-        u.rate = AVSpeechUtteranceDefaultSpeechRate * 1.06
-        u.preUtteranceDelay = 0
-        synth.speak(u)
     }
 }
