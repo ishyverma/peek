@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Peek</string>
+    <key>CFBundleDisplayName</key><string>Peek</string>
+    <key>CFBundleIdentifier</key><string>dev.peek.app</string>
+    <key>CFBundleExecutable</key><string>Peek</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>Peek listens while you hold the shortcut so you can ask questions by voice.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Peek turns what you say into text, on your Mac when possible.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>Peek looks at your screen so it can answer questions about it and point at things.</string>
+</dict>
+</plist>
