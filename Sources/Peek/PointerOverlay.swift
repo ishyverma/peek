@@ -4,67 +4,83 @@ import SwiftUI
 @MainActor
 final class PointerModel: ObservableObject {
     @Published var position: CGPoint = .zero
-    @Published var label = ""
+    @Published var text = ""
     @Published var visible = false
-    @Published var arrived = false
+    @Published var bubbleOnLeft = false
 }
 
-/// A click-through layer over the whole screen where Peek's own cursor
-/// flies to the thing the model is talking about.
+/// Peek's own cursor: a dot that moves to whatever Peek is pointing at or
+/// working on, with a bubble saying what it sees and does. Click-through,
+/// and left out of screenshots.
 @MainActor
 final class PointerOverlay {
     private let model = PointerModel()
     private var window: NSPanel?
+    private var screenFrame: CGRect = .zero
     private var hideWork: DispatchWorkItem?
+    static let accent = Color(red: 0.33, green: 0.42, blue: 0.98)
 
-    func point(to target: CGPoint, label: String) {
-        let screen = NSScreen.screens.first { NSMouseInRect(target, $0.frame, false) } ?? NSScreen.main!
+    /// Moves the dot to `target` (AppKit coordinates) and shows `text` beside it.
+    /// With no target, the dot stays where it is (or starts just under the bar).
+    func show(at target: CGPoint?, text: String, start: CGPoint? = nil) {
+        hideWork?.cancel()
+        let anchor = target ?? (model.visible ? globalPosition : (start ?? NSEvent.mouseLocation))
+        let screen = NSScreen.screens.first { NSMouseInRect(anchor, $0.frame, false) } ?? NSScreen.main!
         let w = window ?? makeWindow()
         window = w
-        if w.frame != screen.frame { w.setFrame(screen.frame, display: false) }
-
-        func local(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - screen.frame.minX, y: screen.frame.maxY - p.y) }
-
-        var mouse = NSEvent.mouseLocation
-        if !NSMouseInRect(mouse, screen.frame, false) { mouse = CGPoint(x: screen.frame.midX, y: screen.frame.midY) }
-
-        var t = Transaction()
-        t.disablesAnimations = true
-        withTransaction(t) {
-            model.position = local(mouse)
-            model.label = label
-            model.arrived = false
-            model.visible = true
-        }
-        w.orderFrontRegardless()
-
-        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        DispatchQueue.main.async { [model] in
-            if reduce {
-                model.position = local(target)
-                model.arrived = true
-                return
-            }
-            withAnimation(.spring(duration: 0.55, bounce: 0.12)) {
-                model.position = local(target)
-            } completion: {
-                model.arrived = true
-            }
+        if screenFrame != screen.frame {
+            screenFrame = screen.frame
+            w.setFrame(screen.frame, display: false)
         }
 
-        hideWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.hide() }
-        hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 7, execute: work)
+        let wasVisible = model.visible
+        if !wasVisible {
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) {
+                model.position = local(start ?? anchor)
+                model.visible = true
+            }
+            w.orderFrontRegardless()
+        }
+        model.text = text
+        let dest = local(anchor)
+        let move = {
+            self.model.position = dest
+            self.model.bubbleOnLeft = dest.x > self.screenFrame.width * 0.62
+        }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || dest == model.position {
+            move()
+        } else {
+            DispatchQueue.main.async { withAnimation(.spring(duration: 0.5, bounce: 0.1)) { move() } }
+        }
     }
 
-    func hide() {
-        hideWork?.cancel()
+    func setText(_ text: String) {
         guard model.visible else { return }
-        withAnimation(.easeOut(duration: 0.18)) { model.visible = false }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            if self?.model.visible == false { self?.window?.orderOut(nil) }
+        model.text = text
+    }
+
+    func hide(after delay: Double = 0) {
+        hideWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.model.visible else { return }
+            withAnimation(.easeOut(duration: 0.18)) { self.model.visible = false }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                if self?.model.visible == false { self?.window?.orderOut(nil) }
+            }
         }
+        hideWork = work
+        if delay == 0 { work.perform() } else { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work) }
+    }
+
+    private var globalPosition: CGPoint {
+        CGPoint(x: screenFrame.minX + model.position.x, y: screenFrame.maxY - model.position.y)
+    }
+
+    private func local(_ p: CGPoint) -> CGPoint {
+        let f = NSScreen.screens.first { NSMouseInRect(p, $0.frame, false) }?.frame ?? screenFrame
+        return CGPoint(x: p.x - f.minX, y: f.maxY - p.y)
     }
 
     private func makeWindow() -> NSPanel {
@@ -85,70 +101,43 @@ struct PointerView: View {
     @ObservedObject var model: PointerModel
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        let left = model.bubbleOnLeft
+        return ZStack(alignment: .topLeading) {
             if model.visible {
+                // A zero-size anchor at the dot's position; the dot and bubble
+                // hang off it by alignment guides.
+                Color.clear.frame(width: 0, height: 0).overlay(alignment: .topLeading) {
                 ZStack(alignment: .topLeading) {
-                    ArrivalRing(active: model.arrived)
-                        .offset(x: -18, y: -18)
-                    CursorShape()
-                        .fill(LinearGradient(colors: [Color(red: 0.36, green: 0.55, blue: 1), Color(red: 0.42, green: 0.33, blue: 0.98)],
-                                             startPoint: .top, endPoint: .bottom))
-                        .overlay(CursorShape().stroke(.white, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)))
-                        .frame(width: 22, height: 26)
-                        .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
-                    if !model.label.isEmpty {
-                        Text(model.label)
-                            .font(.system(size: 12, weight: .semibold))
+                    if !model.text.isEmpty {
+                        Text(model.text)
+                            .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(Color(red: 0.4, green: 0.4, blue: 0.98)))
-                            .overlay(Capsule().strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
-                            .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
-                            .fixedSize()
-                            .offset(x: 20, y: 24)
+                            .lineSpacing(2.5)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 11)
+                            .frame(maxWidth: 420, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(PointerOverlay.accent))
+                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+                            .shadow(color: .black.opacity(0.22), radius: 14, y: 6)
+                            // Centre the bubble vertically on the dot, beside it.
+                            .alignmentGuide(.top) { $0[VerticalAlignment.center] }
+                            .alignmentGuide(.leading) { left ? $0[.trailing] + 16 : -16 }
+                            .transition(.opacity)
                     }
+                    Circle()
+                        .fill(PointerOverlay.accent)
+                        .overlay(Circle().strokeBorder(.white, lineWidth: 2.5))
+                        .frame(width: 20, height: 20)
+                        .shadow(color: .black.opacity(0.3), radius: 5, y: 2)
+                        .alignmentGuide(.top) { $0[VerticalAlignment.center] }
+                        .alignmentGuide(.leading) { $0[HorizontalAlignment.center] }
+                }
                 }
                 .offset(x: model.position.x, y: model.position.y)
                 .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
-/// Tip at (0,0): the classic arrow, slightly softened.
-struct CursorShape: Shape {
-    func path(in r: CGRect) -> Path {
-        let sx = r.width / 22, sy = r.height / 26
-        var p = Path()
-        p.move(to: CGPoint(x: 1 * sx, y: 1 * sy))
-        p.addLine(to: CGPoint(x: 1 * sx, y: 21 * sy))
-        p.addLine(to: CGPoint(x: 6.5 * sx, y: 16 * sy))
-        p.addLine(to: CGPoint(x: 10 * sx, y: 24 * sy))
-        p.addLine(to: CGPoint(x: 13.5 * sx, y: 22.5 * sy))
-        p.addLine(to: CGPoint(x: 10 * sx, y: 15 * sy))
-        p.addLine(to: CGPoint(x: 17 * sx, y: 15 * sy))
-        p.closeSubpath()
-        return p
-    }
-}
-
-/// One soft pulse when the pointer lands, so the eye finds it.
-struct ArrivalRing: View {
-    let active: Bool
-    @StateObject private var state = Flag()
-    private var go: Bool { state.on }
-
-    var body: some View {
-        Circle()
-            .stroke(Color(red: 0.4, green: 0.45, blue: 1), lineWidth: 2)
-            .frame(width: 36, height: 36)
-            .scaleEffect(go ? 1.5 : 0.6)
-            .opacity(go ? 0 : (active ? 0.9 : 0))
-            .onChange(of: active) { _, now in
-                guard now else { state.on = false; return }
-                withAnimation(.easeOut(duration: 0.6)) { state.on = true }
-            }
     }
 }

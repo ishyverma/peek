@@ -1,12 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// A Spotlight-style panel: takes keyboard focus without activating the
-/// app or pulling the user out of what they were doing.
+/// The command bar's window: a borderless panel at the top centre of the
+/// screen that takes typing focus without pulling you out of your app.
 final class AssistantPanel: NSPanel {
-    static let size = NSSize(width: 480, height: 560)
+    static let size = NSSize(width: 640, height: 480)
     var onEscape: (() -> Void)?
-    /// The app the user was in, so focus goes straight back on close.
     private var previousApp: NSRunningApplication?
 
     init<Content: View>(content: Content) {
@@ -17,10 +16,9 @@ final class AssistantPanel: NSPanel {
         level = .floating
         backgroundColor = .clear
         isOpaque = false
-        hasShadow = false            // the SwiftUI card draws its own
+        hasShadow = false
         hidesOnDeactivate = false
-        isMovableByWindowBackground = true
-        animationBehavior = .none    // opened by a hotkey many times a day: no animation
+        animationBehavior = .none    // opened by a key many times a day: no animation
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         let host = NSHostingView(rootView: content)
         host.frame = NSRect(origin: .zero, size: Self.size)
@@ -31,21 +29,17 @@ final class AssistantPanel: NSPanel {
     override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) { onEscape?() }
 
-    /// Opens just below and right of the cursor, kept inside the screen.
+    /// Shows the bar at the top centre of the screen the mouse is on.
     func present(focus: Bool) {
         if !isVisible {
             let mouse = NSEvent.mouseLocation
             let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main!
             let vis = screen.visibleFrame
-            let inset: CGFloat = 24 // matches the card's shadow padding
-            var x = mouse.x + 12 - inset
-            var top = mouse.y - 14 + inset
-            x = min(max(x, vis.minX - inset), vis.maxX - Self.size.width + inset)
-            // Keep room for a full reply below the input; near the bottom of
-            // the screen the panel shifts up instead of running off it.
-            top = min(max(top, vis.minY + 470), vis.maxY + inset)
-            setFrame(NSRect(x: x, y: top - Self.size.height, width: Self.size.width, height: Self.size.height), display: false)
+            let top = vis.maxY - 28
+            setFrame(NSRect(x: (vis.midX - Self.size.width / 2).rounded(), y: top - Self.size.height,
+                            width: Self.size.width, height: Self.size.height), display: false)
         }
+        ignoresMouseEvents = false
         if focus {
             if !NSApp.isActive {
                 previousApp = NSWorkspace.shared.frontmostApplication
@@ -57,11 +51,22 @@ final class AssistantPanel: NSPanel {
         }
     }
 
+    /// Where on screen the bar sits, so Peek's dot can start just below it.
+    var barBottomCenter: CGPoint { CGPoint(x: frame.midX, y: frame.maxY - 100) }
+
+    /// Keeps the bar visible but hands keyboard focus back to the user's app,
+    /// so typing actions land there and not in the bar. Clicks pass through.
+    func yieldFocus() {
+        ignoresMouseEvents = true
+        if let app = previousApp, app != NSRunningApplication.current { app.activate() }
+        else if NSApp.isActive { NSApp.hide(nil); orderFrontRegardless() }
+        previousApp = nil
+    }
+
     func hide(restoreFocus: Bool = true) {
         orderOut(nil)
-        if restoreFocus, let app = previousApp, app != NSRunningApplication.current {
-            app.activate()
-        }
+        ignoresMouseEvents = false
+        if restoreFocus, let app = previousApp, app != NSRunningApplication.current { app.activate() }
         previousApp = nil
     }
 }
