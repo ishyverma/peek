@@ -13,9 +13,15 @@ cp "$BIN" "$APP/Contents/MacOS/Peek"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 strip -x "$APP/Contents/MacOS/Peek"
 
-# Ad-hoc signature. Use a real "Developer ID" identity via SIGN_ID to keep
-# macOS permissions across rebuilds: SIGN_ID="Developer ID Application: You" ./build.sh
+# macOS ties Accessibility and Screen Recording permission to the signature.
+# An ad-hoc signature changes on every build, so permissions would reset each
+# time. Use a stable identity when one exists: SIGN_ID, else a local
+# certificate named "Peek Local Signing", else ad-hoc.
+if [[ -z "${SIGN_ID:-}" ]] && security find-identity -p codesigning 2>/dev/null | grep -q "Peek Local Signing"; then
+  SIGN_ID="Peek Local Signing"
+fi
 codesign --force --deep --sign "${SIGN_ID:--}" "$APP"
+echo "Signed with: ${SIGN_ID:-ad-hoc (permissions reset on every rebuild)}"
 
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"
 [[ "${1:-}" == "--run" ]] && { pkill -x Peek 2>/dev/null || true; open "$APP"; }
