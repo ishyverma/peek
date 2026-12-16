@@ -3,6 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Peek uses Apple's SpeechAnalyzer, which needs macOS 26.
+major="$(sw_vers -productVersion | cut -d. -f1)"
+if (( major < 26 )); then
+  echo "Peek needs macOS 26 or later (this Mac has $(sw_vers -productVersion))." >&2
+  exit 1
+fi
+
 swift build -c release --arch arm64
 BIN="$(swift build -c release --arch arm64 --show-bin-path)/Peek"
 
