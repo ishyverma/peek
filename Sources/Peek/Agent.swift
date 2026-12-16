@@ -140,6 +140,7 @@ enum Executor {
         p.arguments = ["-a", name]
         try? p.run()
         p.waitUntilExit()
+        if p.terminationStatus != 0 { Log.write("couldn't open app: \(name)") }
         try? await Task.sleep(nanoseconds: 250_000_000)
     }
 
