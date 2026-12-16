@@ -66,7 +66,10 @@ enum ReplyParser {
                 }
             case "OPEN": actions.append(.open(arg.trimmingCharacters(in: .whitespaces)))
             case "URL": actions.append(.url(arg.trimmingCharacters(in: .whitespaces)))
-            case "WAIT": actions.append(.wait(min(Double(arg.trimmingCharacters(in: .whitespaces)) ?? 1, 2)))
+            case "WAIT":
+                // "1", "1.5", "1s" or "1.5 s": seconds, at most 2.
+                let secs = arg.lowercased().replacingOccurrences(of: "s", with: "").trimmingCharacters(in: .whitespaces)
+                actions.append(.wait(min(max(Double(secs) ?? 1, 0), 2)))
             case "SEARCH":
                 let q = arg.trimmingCharacters(in: .whitespaces)
                 if !q.isEmpty { actions.append(.search(q)) }
