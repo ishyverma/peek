@@ -28,6 +28,16 @@ Peek listens all the time and lives beside your cursor as a small blue blob. Wha
 - **It looks things up.** When Peek doesn't know the steps ("remove the background in Figma") or needs current facts, it searches the web on its own (DuckDuckGo, no key), reads the top pages, then does the task. Your browser stays as it is.
 - **Always on.** Peek opens when you log in (Settings › Behavior › Open Peek when I log in) and starts listening straight away.
 
+### Things to try
+
+| Say | Peek |
+| --- | --- |
+| "Brave mein YouTube kholo aur lofi chalao" | opens YouTube in Brave and plays a lofi video |
+| "Calculator kholo aur 2 plus 2 karo" | opens Calculator and types 2+2= |
+| "Excalidraw mein Voice, Peek aur Done ka flowchart banao" | draws three boxes joined by arrows |
+| "Settings mein dark mode kahan hai?" | points at the setting without clicking |
+| "search the web: latest Swift version" | looks it up and answers |
+
 ## Doing tasks
 
 Peek works in steps. Each step it looks at a fresh screenshot, writes one sentence about what it sees and will do, then runs up to four actions: click, double or right click, type, press keys, scroll, open an app, or open a link (optionally in a named browser). It repeats until the task is done.
