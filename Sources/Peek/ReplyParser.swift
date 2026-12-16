@@ -60,7 +60,8 @@ enum ReplyParser {
                 let parts = arg.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
                 if parts.count >= 2, let x = Double(parts[0]), let y = Double(parts[1]) {
                     let dir = parts.count > 2 ? parts[2].lowercased() : "down"
-                    let n = parts.count > 3 ? Int(parts[3]) ?? 5 : 5
+                    // A step scrolls at most 20 notches, however many the reply asks for.
+                    let n = min(max(parts.count > 3 ? Int(parts[3]) ?? 5 : 5, 1), 20)
                     actions.append(.scroll(x: x, y: y, amount: dir == "up" ? -n : n))
                 }
             case "OPEN": actions.append(.open(arg.trimmingCharacters(in: .whitespaces)))
