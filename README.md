@@ -111,6 +111,13 @@ The model writes tags like `[POINT:x,y:label]`, `[CLICK:x,y:label]`, `[TYPE:text
 | `PointerOverlay.swift` | Peek's cursor and step bubble |
 | `Providers.swift`, `Settings.swift`, `Keychain.swift` | providers, preferences, keys |
 
+## Known limitations
+
+- Peek can still report a task as done when it isn't, most often in drawing apps where opening the page is the easy part. Check the screen, and say what's missing to make it carry on.
+- Clicks are only as accurate as the model's vision. Small or crowded controls are missed more often on smaller models.
+- Ad-hoc builds may ask for permissions again after you move or re-sign the app.
+- Always-on listening can mistake a sentence for a command when a video or call is playing. While sound plays, only "hey Peek, ..." counts.
+
 ## License
 
 MIT
