@@ -20,8 +20,15 @@ strip -x "$APP/Contents/MacOS/Peek"
 if [[ -z "${SIGN_ID:-}" ]] && security find-identity -p codesigning 2>/dev/null | grep -q "Peek Local Signing"; then
   SIGN_ID="Peek Local Signing"
 fi
-codesign --force --deep --sign "${SIGN_ID:--}" "$APP"
-echo "Signed with: ${SIGN_ID:-ad-hoc (permissions reset on every rebuild)}"
+if [[ -n "${SIGN_ID:-}" ]]; then
+  codesign --force --deep --sign "$SIGN_ID" "$APP"
+  echo "Signed with: $SIGN_ID"
+else
+  # Ad-hoc, but identified by bundle ID instead of this build's hash, so
+  # permissions granted once carry over to the next local build.
+  codesign --force --deep --sign - -r='designated => identifier "dev.peek.app"' "$APP"
+  echo "Signed ad-hoc, identified as dev.peek.app"
+fi
 
 echo "Built $APP ($(du -sh "$APP" | cut -f1))"
 [[ "${1:-}" == "--run" ]] && { pkill -x Peek 2>/dev/null || true; open "$APP"; }
