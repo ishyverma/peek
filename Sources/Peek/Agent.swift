@@ -94,7 +94,12 @@ enum Executor {
     }
 
     static func key(_ combo: String) async {
-        let parts = combo.lowercased().replacingOccurrences(of: " ", with: "").split(separator: "+").map(String.init)
+        // Models sometimes write symbols: "⌘L", "⌘+⇧+N". Spell them out first.
+        var spelled = combo.lowercased().replacingOccurrences(of: " ", with: "")
+        for (sym, name) in [("⌘", "cmd+"), ("⇧", "shift+"), ("⌥", "opt+"), ("⌃", "ctrl+")] {
+            spelled = spelled.replacingOccurrences(of: sym, with: name)
+        }
+        let parts = spelled.split(separator: "+").map(String.init)
         guard let last = parts.last, let code = keyCodes[last] else {
             Log.write("unknown key, not pressed: \(combo)")
             return
