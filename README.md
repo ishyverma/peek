@@ -17,6 +17,17 @@ Native SwiftUI, a 560 KB app, no Electron, no account, no server. Runs on your C
 
 What you say appears in the bar as you say it. If fn opens the emoji picker, set System Settings › Keyboard › "Press fn key to" to Do Nothing.
 
+## Voice in any language
+
+Peek listens all the time and lives beside your cursor as a small blue blob. What you say shows in a pill under it; when Peek works, the blob leaves your cursor and flies to each thing it clicks, with a stop button in the pill.
+
+- **Hindi, Hinglish and more.** In India Peek picks Apple's mixed Indian model, which understands "YouTube kholo aur lofi chalao" as easily as English. Settings › Speech › Language has Hindi, Tamil, Bengali, Spanish, Japanese and others. All of it runs on your Mac.
+- **Names it can't hear, it fixes.** "perch dot versal dot app" becomes perch.vercel.app. Peek turns spoken forms into written ones, then matches web addresses by sound against the names you add in Settings and the sites you visit most (read from Brave, Chrome, Arc or Edge, plus every vercel.app, netlify.app or github.io site you've opened). The model gets the same list to fix what's left.
+- **Talking to a friend isn't a command.** Each sentence goes to the model with the last minute of nearby speech, and anything said to a person ("tu kal aa raha hai?") is ignored. A command in the middle of a chat still works, and "hey Peek, ..." always does. While a video or music plays, only "hey Peek" counts.
+- Say "stop", "ruko" or "bas" to stop.
+- **It looks things up.** When Peek doesn't know the steps ("remove the background in Figma") or needs current facts, it searches the web on its own (DuckDuckGo, no key), reads the top pages, then does the task. Your browser stays as it is.
+- **Always on.** Peek opens when you log in (Settings › Behavior › Open Peek when I log in) and starts listening straight away.
+
 ## Doing tasks
 
 Peek works in steps. Each step it looks at a fresh screenshot, writes one sentence about what it sees and will do, then runs up to four actions: click, double or right click, type, press keys, scroll, open an app, or open a link (optionally in a named browser). It repeats until the task is done.
@@ -51,7 +62,7 @@ build/Peek.app/Contents/MacOS/Peek --do "open youtube in brave and play a lofi m
 
 ## Build
 
-Needs macOS 14+ and the Xcode Command Line Tools (full Xcode is not required).
+Needs macOS 26+ (for Apple's new on-device speech model) and the Xcode Command Line Tools (full Xcode is not required).
 
 ```sh
 git clone <this repo> && cd peek
