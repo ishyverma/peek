@@ -21,7 +21,7 @@ enum Executor {
             let verb = right ? "Right-clicking" : count == 2 ? "Double-clicking" : "Clicking"
             return label.isEmpty ? verb : "\(verb) \(label)"
         case let .type(t): return "Typing \u{201C}\(t.count > 28 ? String(t.prefix(28)) + "…" : t)\u{201D}"
-        case let .key(k): return "Pressing \(k)"
+        case let .key(k): return "Pressing \(prettyKey(k))"
         case .scroll: return "Scrolling"
         case .drag: return "Drawing"
         case let .open(app): return "Opening \(app)"
@@ -34,6 +34,16 @@ enum Executor {
         case .done: return "Done"
         case .ignore: return ""
         }
+    }
+
+    /// "cmd+shift+n" → "⌘⇧N", "escape" → "Escape", the way macOS menus write it.
+    static func prettyKey(_ combo: String) -> String {
+        let symbols = ["cmd": "⌘", "command": "⌘", "shift": "⇧", "opt": "⌥", "option": "⌥", "alt": "⌥", "ctrl": "⌃", "control": "⌃", "fn": "fn "]
+        let parts = combo.lowercased().replacingOccurrences(of: " ", with: "").split(separator: "+").map(String.init)
+        guard let last = parts.last else { return combo }
+        let mods = parts.dropLast().map { symbols[$0] ?? $0 }.joined()
+        let key = last.count == 1 ? last.uppercased() : last.prefix(1).uppercased() + last.dropFirst()
+        return mods + key
     }
 
     /// `p` is in AppKit coordinates (bottom-left origin).
