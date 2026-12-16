@@ -32,7 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var bag = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ note: Notification) {
-        Log.write("launch \(Bundle.main.bundlePath) trusted=\(Executor.isTrusted) screen=\(CGPreflightScreenCaptureAccess())")
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        Log.write("launch Peek \(version) at \(Bundle.main.bundlePath) trusted=\(Executor.isTrusted) screen=\(CGPreflightScreenCaptureAccess())")
         let panel = AssistantPanel(content: AssistantView(a: assistant, listener: assistant.listener, settings: Settings.shared))
         panel.onEscape = { [weak assistant] in assistant?.escape() }
         assistant.panel = panel
