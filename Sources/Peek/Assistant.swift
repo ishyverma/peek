@@ -740,16 +740,6 @@ final class Assistant: ObservableObject {
         return "Command: "
     }
 
-    private func firstTarget(_ actions: [ReplyParser.Action], _ shot: Shot?) -> CGPoint? {
-        guard let shot else { return nil }
-        for a in actions {
-            switch a {
-            case let .click(x, y, _, _, _), let .scroll(x, y, _), let .drag(x, y, _, _): return shot.screenPoint(x: x, y: y)
-            default: continue
-            }
-        }
-        return nil
-    }
 
     private func perform(_ a: ReplyParser.Action, shot: Shot?, bubble: String) async {
         switch a {
