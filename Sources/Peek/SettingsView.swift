@@ -60,6 +60,12 @@ struct SettingsView: View {
             }
 
             Section {
+                Picker("Listen", selection: $settings.voiceMode) {
+                    ForEach(VoiceMode.allCases) { Text($0.label).tag($0) }
+                }
+                if settings.voiceMode == .always {
+                    Toggle("Only act when I say \u{201C}Peek\u{201D} first", isOn: $settings.requireWakeWord)
+                }
                 Toggle("Hold fn to talk", isOn: $settings.fnToTalk)
                 Picker("Let Peek use your computer", selection: $settings.agentMode) {
                     ForEach(AgentMode.allCases) { Text($0.label).tag($0) }
@@ -67,7 +73,24 @@ struct SettingsView: View {
             } header: {
                 Text("Voice and actions")
             } footer: {
-                Text("Hold fn, say what you want (\u{201C}open a new tab and search for flights to Goa\u{201D}), and let go. If fn opens the emoji picker or dictation, set System Settings › Keyboard › \u{201C}Press fn key to\u{201D} to Do Nothing.")
+                Text("Always listening: just say what you want (\u{201C}open YouTube in Brave and play a lofi mix\u{201D}). While a video or music is playing, start with \u{201C}Peek\u{201D} so Peek doesn't act on what it hears. Say \u{201C}stop\u{201D} to stop. Speech is turned into text on this Mac. If fn opens the emoji picker, set System Settings › Keyboard › \u{201C}Press fn key to\u{201D} to Do Nothing.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
+                Picker("Language", selection: $settings.speechLanguage) {
+                    ForEach(SpeechLanguage.options, id: \.id) { o in
+                        Text(o.id.isEmpty ? "Automatic (\(SpeechLanguage.options.first { $0.id == SpeechLanguage.automatic() }?.label ?? SpeechLanguage.automatic()))" : o.label).tag(o.id)
+                    }
+                }
+                TextField("Names Peek should know", text: $settings.customWords, prompt: Text("perch.vercel.app, Excalidraw, Riya"), axis: .vertical)
+                    .lineLimit(1...4)
+                Toggle("Learn site names from my browser history", isOn: $settings.learnSites)
+                Toggle("Show Peek beside the cursor", isOn: $settings.showBuddy)
+            } header: {
+                Text("Speech")
+            } footer: {
+                Text("Hinglish understands Hindi, English and both mixed in one sentence. Peek fixes names it mishears (\u{201C}perch dot versal dot app\u{201D} becomes perch.vercel.app) using the names above and the 60 sites you visit most in Brave, Chrome, Arc or Edge. That list is read on this Mac and sent to your model as hints with each command.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -76,6 +99,7 @@ struct SettingsView: View {
                     ForEach(HotkeyPreset.allCases) { Text($0.label).tag($0) }
                 }
                 Toggle("Send a screenshot with each question", isOn: $settings.sendScreen)
+                Toggle("Open Peek when I log in", isOn: $settings.openAtLogin)
                 Text("Tap the shortcut to type. Hold it to talk, release to send.")
                     .font(.caption).foregroundStyle(.secondary)
             }

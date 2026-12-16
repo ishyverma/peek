@@ -30,7 +30,9 @@ enum Executor {
             let host = URL(string: parts[0])?.host?.replacingOccurrences(of: "www.", with: "") ?? parts[0]
             return parts.count > 1 ? "Opening \(host) in \(parts[1])" : "Opening \(host)"
         case .wait: return "Waiting"
+        case let .search(q): return "Searching the web for \u{201C}\(q)\u{201D}"
         case .done: return "Done"
+        case .ignore: return ""
         }
     }
 

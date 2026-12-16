@@ -43,6 +43,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] preset in self?.register(preset) }
             .store(in: &bag)
 
+        // Always listening: each finished sentence goes to the assistant,
+        // which decides whether it's a command.
+        assistant.listener.onUtterance = { [weak self] text in self?.assistant.heard(text) }
+        Settings.shared.$voiceMode
+            .sink { [weak self] mode in self?.applyVoiceMode(mode) }
+            .store(in: &bag)
+        // Show Peek beside the cursor while it listens.
+        assistant.listener.$continuous
+            .combineLatest(Settings.shared.$showBuddy)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.assistant.refreshBuddy() }
+            .store(in: &bag)
+        Settings.shared.$speechLanguage
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] _ in
+                guard let self else { return }
+                Task { await self.assistant.listener.restart() }
+            }
+            .store(in: &bag)
+        LoginItem.apply(Settings.shared.openAtLogin)
+        // Learn the names you use (browser history) off the main thread.
+        Task.detached(priority: .utility) { _ = SpeechFix.sites }
+
         fnKey.onDown = { [weak self] in self?.assistant.fnDown() }
         fnKey.onUp = { [weak self] in self?.assistant.fnUp() }
         fnKey.onCancel = { [weak self] in self?.assistant.fnCancel() }
@@ -88,6 +112,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fnArmedTrusted = trusted
     }
 
+    private func applyVoiceMode(_ mode: VoiceMode) {
+        let listener = assistant.listener
+        switch mode {
+        case .always:
+            Task {
+                guard await Listener.requestPermissions() else {
+                    Log.write("always listening needs Microphone and Speech Recognition access")
+                    return
+                }
+                await listener.warmUp()
+                listener.startContinuous()
+            }
+        case .holdFn:
+            listener.stopContinuous()
+            Task { await listener.warmUp() }
+        }
+        updateStatusIcon(mode)
+    }
+
+    private func updateStatusIcon(_ mode: VoiceMode) {
+        statusItem.button?.image = NSImage(systemSymbolName: mode == .always ? "waveform.circle" : "cursorarrow.rays",
+                                           accessibilityDescription: "Peek")
+        if let item = statusItem.menu?.item(withTag: 7) { item.state = mode == .always ? .on : .off }
+    }
+
+    @objc private func toggleListening() {
+        Settings.shared.voiceMode = Settings.shared.voiceMode == .always ? .holdFn : .always
+    }
+
     func applicationWillTerminate(_ note: Notification) {
         ClaudeCode.shared.shutdown()
     }
@@ -106,6 +159,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.image = NSImage(systemSymbolName: "cursorarrow.rays", accessibilityDescription: "Peek")
         let menu = NSMenu()
         menu.addItem(withTitle: "Ask Peek", action: #selector(ask), keyEquivalent: "").target = self
+        let listen = NSMenuItem(title: "Always listening", action: #selector(toggleListening), keyEquivalent: "")
+        listen.target = self
+        listen.tag = 7
+        menu.addItem(listen)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Settings…", action: #selector(openSettingsAction), keyEquivalent: ",").target = self
         menu.addItem(withTitle: "Quit Peek", action: #selector(quit), keyEquivalent: "q").target = self

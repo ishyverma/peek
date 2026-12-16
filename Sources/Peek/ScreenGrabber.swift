@@ -12,6 +12,8 @@ struct Shot: Sendable {
     let screenFrame: CGRect   // AppKit coordinates, bottom-left origin
     /// Front app, window and on-screen controls, read through Accessibility.
     var context = ""
+    /// Names visible on screen (buttons, accounts, titles), to help speech recognition.
+    var words: [String] = []
 
     func screenPoint(x: Double, y: Double) -> CGPoint {
         let fx = min(max(x / Double(width), 0), 1)

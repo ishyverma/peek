@@ -66,7 +66,7 @@ struct AssistantView: View {
     /// Changes whenever the content below the bar changes, to drive its transition.
     private var belowKey: String {
         switch a.phase {
-        case .thinking, .streaming, .acting: "status"
+        case .thinking, .streaming, .acting: "steps"
         case .confirm: "confirm"
         case .error: "error"
         case .done where !a.reply.isEmpty && !a.replyIsOnPointer: "answer"
@@ -94,8 +94,8 @@ struct AssistantView: View {
             }
             .transition(.cardEnter)
         case .thinking, .streaming, .acting:
-            StatusLine(text: a.statusLine)
-                .transition(.opacity)
+            Card { StepList(lines: a.lines) }
+                .transition(.cardEnter)
         case let .error(msg):
             Card {
                 VStack(alignment: .leading, spacing: 10) {
@@ -120,6 +120,10 @@ struct AssistantView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .lineLimit(14)
+                    if a.lines.count > 2 {
+                        Divider().opacity(0.5)
+                        StepList(lines: a.lines)
+                    }
                     HStack(spacing: 2) {
                         if let t = a.total {
                             Text(String(format: "%.1f s", Double(t) / 1000))
@@ -178,6 +182,42 @@ struct Card<Content: View>: View {
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.regularMaterial))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.15), radius: 16, y: 8)
+    }
+}
+
+/// The live list of what Peek is doing: a spinner on the current step, a
+/// tick on finished ones, and how long each took. New lines fade in.
+struct StepList: View {
+    let lines: [Assistant.StepLine]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            ForEach(lines.suffix(12)) { l in
+                HStack(spacing: 9) {
+                    Group {
+                        switch l.state {
+                        case .running: ProgressView().controlSize(.mini).scaleEffect(0.8)
+                        case .done: Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.tertiary)
+                        case .failed: Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.orange)
+                        }
+                    }
+                    .frame(width: 14, height: 14)
+                    Text(l.text)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(l.state == .running ? .primary : .secondary)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    if let ms = l.ms, ms >= 50 {
+                        Text(ms >= 1000 ? String(format: "%.1f s", Double(ms) / 1000) : "\(ms) ms")
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .transition(.opacity.combined(with: .offset(y: -3)).combined(with: .softBlur))
+            }
+        }
+        .animation(.easeOut(duration: 0.16), value: lines)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

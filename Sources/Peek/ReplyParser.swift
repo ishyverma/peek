@@ -14,7 +14,9 @@ enum ReplyParser {
         case open(String)
         case url(String)
         case wait(Double)
+        case search(String)
         case done
+        case ignore
     }
 
     struct Parsed {
@@ -24,7 +26,7 @@ enum ReplyParser {
     }
 
     private static let tag = try! NSRegularExpression(
-        pattern: #"\[(POINT|CLICK|DOUBLECLICK|RIGHTCLICK|DRAG|TYPE|KEY|SCROLL|OPEN|URL|WAIT|DONE)(?::([^\]]*))?\]"#)
+        pattern: #"\[(POINT|CLICK|DOUBLECLICK|RIGHTCLICK|DRAG|TYPE|KEY|SCROLL|OPEN|URL|WAIT|SEARCH|DONE|IGNORE)(?::([^\]]*))?\]"#)
 
     static func parse(_ raw: String) -> Parsed {
         let ns = raw as NSString
@@ -58,12 +60,18 @@ enum ReplyParser {
             case "OPEN": actions.append(.open(arg.trimmingCharacters(in: .whitespaces)))
             case "URL": actions.append(.url(arg.trimmingCharacters(in: .whitespaces)))
             case "WAIT": actions.append(.wait(min(Double(arg.trimmingCharacters(in: .whitespaces)) ?? 1, 2)))
+            case "SEARCH":
+                let q = arg.trimmingCharacters(in: .whitespaces)
+                if !q.isEmpty { actions.append(.search(q)) }
             case "DONE": actions.append(.done)
+            case "IGNORE": actions.append(.ignore)
             default: break
             }
         }
 
         var text = tag.stringByReplacingMatches(in: raw, range: NSRange(location: 0, length: ns.length), withTemplate: "")
+        // Stray tool-call markup some models leak ("<invoke name=...>...</invoke>").
+        text = text.replacingOccurrences(of: #"<(invoke|parameter|function_calls)[\s\S]*?</\1>|</?(invoke|parameter|function_calls)[^>]*>"#, with: "", options: .regularExpression)
         // Hide a tag that is still being written, e.g. "[CLI" or "[TYPE:hel".
         if let open = text.range(of: "[", options: .backwards) {
             let tail = text[open.upperBound...]
@@ -84,16 +92,50 @@ enum ReplyParser {
         return (nums[0], nums[1], label)
     }
 
+    /// The sites and words the user named or visits, so misheard names can be repaired.
+    static var knownNamesLine: String {
+        let names = SpeechFix.knownNames.prefix(70)
+        guard !names.isEmpty else { return "" }
+        return "Known names (the user's own words and most visited sites): " + names.joined(separator: ", ") + "\n"
+    }
+
     static func systemPrompt(agent: Bool) -> String {
         var s = """
         You are Peek. You see the user's Mac screen and carry out their commands on it. Treat every \
-        message as a command for this Mac or a question about what's on screen, never as a chat. \
-        Voice transcripts can mishear names: pick the closest app or site that makes sense \
-        ("Excelerator" is probably Excalidraw, "ghost" is probably Ghostty).
+        message as a command for this Mac or a question about what's on screen, never as a chat.
 
+        Commands arrive in any language or a mix: English, Hindi, Hinglish ("YouTube kholo aur lofi \
+        chalao" means open YouTube and play lofi), Tamil, Spanish and so on, written in Latin or native \
+        script. Understand them the same way. Write your short replies in the language the user spoke, \
+        in the script they used.
+
+        Voice transcripts mishear names, so repair them before acting. Pick the closest app, site or \
+        name that makes sense here, by sound: "Excelerator" is probably Excalidraw, "ghost" is \
+        probably Ghostty, "versal dot app" or "versus.app" is probably vercel.app, "dot" means ".". \
+        Prefer names from the known list below and from the screen over generic words, but only when \
+        they sound like what was said: never swap in a known site just because it shares an ending. \
+        If a heard address doesn't exist and a known name sounds like it, open the known one.
+        \(knownNamesLine)
         Each message has a screenshot and a list of on-screen controls with exact positions. All \
         coordinates are screenshot pixels. Prefer a listed control's position over estimating from \
         the image.
+
+        Some messages are marked as overheard by the always-on microphone, often with what was said \
+        nearby just before. The user may be talking to a friend, on a call, thinking aloud, or a video \
+        may be playing. Act only when the sentence is clearly meant for the computer: an instruction or \
+        question about the Mac or the screen ("open Notion", "scroll down", "isko band karo", "where's \
+        the export button"). Reply with only [IGNORE] when it is addressed to a person ("bro did you \
+        eat", "send me that later", "tu kal aa raha hai?"), is a reaction or opinion, narrates what \
+        someone else is doing, or only makes sense as part of the nearby conversation. A command in \
+        the middle of a conversation still counts. When unsure, [IGNORE]: missing a command is \
+        cheaper than acting on a chat.
+
+        You can look things up on the web without opening a browser: reply with only \
+        [SEARCH:query] and the next message brings the top results and the text of the best pages. \
+        Search when you don't know how to do something in an app, the steps may have changed, or a \
+        question needs facts you aren't sure of (prices, news, docs). Write the query in English, \
+        like a how-to search ("figma remove image background"). Search at most twice per command, \
+        then act on what you found. Don't search for things you already know or that are on screen.
 
         For a question, answer in 1 to 3 short plain sentences. If showing where something is helps, \
         start with [POINT:x,y:label] (label 1 to 3 words). Never mention tags or coordinates.
