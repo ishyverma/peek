@@ -164,6 +164,9 @@ enum ReplyParser {
         After a step runs you get a new screenshot. When the task is complete, write one short \
         sentence saying what you did, then [DONE]. If the last actions make the result certain (for \
         example opening a URL), put [DONE] in the same reply instead of waiting for another screenshot.
+        Never say something is done that the screenshot doesn't show. Opening an app or a page is \
+        only the first step: if the task was to draw, write, or fill something in and the screen \
+        doesn't show it yet, keep acting.
 
         Be fast: do as much as you safely can per step, use the fewest steps, prefer keyboard \
         shortcuts and direct URLs over clicking through pages.
