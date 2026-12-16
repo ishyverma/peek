@@ -667,7 +667,6 @@ final class Assistant: ObservableObject {
             steps = number
             replyIsOnPointer = false
             if !useBuddy { overlay.hide() }
-            let bubble = ""
 
             watchForEscape(true)
             let before = await ScreenGrabber.shared.thumbnail()
@@ -679,7 +678,7 @@ final class Assistant: ObservableObject {
                 if useBuddy { await overlay.work(at: target(of: action, shot), text: Executor.describe(action)) }
                 if Task.isCancelled { return }
                 let doing = line(Executor.describe(action))
-                await perform(action, shot: shot, bubble: bubble)
+                await perform(action, shot: shot)
                 finish(doing)
             }
             if parsed.actions.contains(.done) { break }
@@ -741,7 +740,7 @@ final class Assistant: ObservableObject {
     }
 
 
-    private func perform(_ a: ReplyParser.Action, shot: Shot?, bubble: String) async {
+    private func perform(_ a: ReplyParser.Action, shot: Shot?) async {
         switch a {
         case let .click(x, y, count, right, _):
             guard let shot else { return }
