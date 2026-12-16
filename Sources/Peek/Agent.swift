@@ -154,6 +154,11 @@ enum Executor {
             p.arguments = ["-a", parts[1], link]
             try? p.run()
             p.waitUntilExit()
+            // That browser isn't installed: open the link in the default one instead.
+            if p.terminationStatus != 0, let u = URL(string: link) {
+                Log.write("couldn't open \(parts[1]), using the default browser")
+                NSWorkspace.shared.open(u)
+            }
         } else if let u = URL(string: link) {
             NSWorkspace.shared.open(u)
         }
