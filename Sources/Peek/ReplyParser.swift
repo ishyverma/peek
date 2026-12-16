@@ -29,11 +29,17 @@ enum ReplyParser {
         pattern: #"\[(POINT|CLICK|DOUBLECLICK|RIGHTCLICK|DRAG|TYPE|KEY|SCROLL|OPEN|URL|WAIT|SEARCH|DONE|IGNORE)(?::([^\]]*))?\]"#)
 
     static func parse(_ raw: String) -> Parsed {
-        let ns = raw as NSString
+        // [DONE] and [IGNORE] end the reply. Some models keep writing after them
+        // ("Wait, I should reply in Hinglish. Corrected final: ..."), so drop the rest.
+        var shown = raw
+        if let end = raw.range(of: #"\[(DONE|IGNORE)\]"#, options: .regularExpression) {
+            shown = String(raw[..<end.upperBound])
+        }
+        let ns = shown as NSString
         var point: Point?
         var actions: [Action] = []
 
-        for m in tag.matches(in: raw, range: NSRange(location: 0, length: ns.length)) {
+        for m in tag.matches(in: shown, range: NSRange(location: 0, length: ns.length)) {
             let name = ns.substring(with: m.range(at: 1))
             let arg = m.range(at: 2).location == NSNotFound ? "" : ns.substring(with: m.range(at: 2))
             switch name {
@@ -69,7 +75,7 @@ enum ReplyParser {
             }
         }
 
-        var text = tag.stringByReplacingMatches(in: raw, range: NSRange(location: 0, length: ns.length), withTemplate: "")
+        var text = tag.stringByReplacingMatches(in: shown, range: NSRange(location: 0, length: ns.length), withTemplate: "")
         // Stray tool-call markup some models leak ("<invoke name=...>...</invoke>").
         text = text.replacingOccurrences(of: #"<(invoke|parameter|function_calls)[\s\S]*?</\1>|</?(invoke|parameter|function_calls)[^>]*>"#, with: "", options: .regularExpression)
         // Hide a tag that is still being written, e.g. "[CLI" or "[TYPE:hel".
