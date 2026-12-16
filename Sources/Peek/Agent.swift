@@ -95,7 +95,10 @@ enum Executor {
 
     static func key(_ combo: String) async {
         let parts = combo.lowercased().replacingOccurrences(of: " ", with: "").split(separator: "+").map(String.init)
-        guard let last = parts.last, let code = keyCodes[last] else { return }
+        guard let last = parts.last, let code = keyCodes[last] else {
+            Log.write("unknown key, not pressed: \(combo)")
+            return
+        }
         var flags: CGEventFlags = []
         for m in parts.dropLast() {
             switch m {
